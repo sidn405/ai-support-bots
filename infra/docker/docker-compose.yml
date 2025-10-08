@@ -1,0 +1,21 @@
+version: "3.9"
+services:
+  db:
+    image: postgres:15
+    environment:
+      POSTGRES_USER: support
+      POSTGRES_PASSWORD: support
+      POSTGRES_DB: support
+    ports: ["5432:5432"]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+  tier2:
+    build:
+      context: .
+      dockerfile: infra/docker/Dockerfile.tier2
+    environment:
+      DATABASE_URL: postgresql+psycopg2://support:support@db:5432/support
+    depends_on: [db]
+    ports: ["8080:8080"]
+volumes:
+  pgdata:

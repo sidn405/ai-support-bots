@@ -1,0 +1,21 @@
+{
+    "name": "SparkLearn Online Academy",
+    "bot_name": "Sparkie",
+    "welcome": "Hi! I’m Sparkie. Ask me about courses, enrollment, pricing, or certificates.",
+    "links": {
+        "reset": "https://example.com/sparklearn/reset",
+        "catalog": "https://example.com/sparklearn/courses",
+        "faq": "https://example.com/sparklearn/faq"
+    },
+    "faqs": [
+        {"q": "How do I enroll?", "a": "Click ‘Enroll Now’ on any course and checkout — access is instant."},
+        {"q": "Do you issue certificates?", "a": "Yes, all paid courses include a downloadable certificate."},
+        {"q": "I forgot my password.", "a": "Reset here → {reset}."},
+        {"q": "Where can I see the courses?", "a": "Explore the catalog here → {catalog}."}
+    ],
+    "patterns": [
+        ["(password|reset)", "No problem — reset here → {reset}."],
+        ["(course|catalog|classes)", "Browse all courses here → {catalog}."],
+        ["(enroll|join)", "Click ‘Enroll Now’ on any course page — you’ll get instant access."]
+    ]
+}

@@ -1,0 +1,29 @@
+services:
+  - type: web
+    name: tier1-faq
+    runtime: python
+    rootDir: .
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn services.tier1_faq.app:app --host 0.0.0.0 --port $PORT
+    plan: free
+    envVars:
+      - key: ADMIN_API_KEY
+        sync: false
+
+  # Optional Tier 2 (uncomment when ready)
+  # - type: web
+  #   name: tier2-integrated
+  #   runtime: python
+  #   rootDir: .
+  #   buildCommand: pip install -r requirements.txt
+  #   startCommand: uvicorn services.tier2_integrated.app:app --host 0.0.0.0 --port $PORT
+  #   envVars:
+  #     - key: DATABASE_URL
+  #       fromDatabase:
+  #         name: support-postgres
+  #         property: connectionString
+
+# Optional DB provisioning for Tier 2
+# databases:
+#   - name: support-postgres
+#     plan: free

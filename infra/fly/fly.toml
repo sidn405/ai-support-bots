@@ -1,0 +1,22 @@
+app = "tier1-faq-bot"
+primary_region = "ord"
+
+
+[build]
+    dockerfile = "infra/docker/Dockerfile.tier1"
+
+
+[env]
+    PORT = "8080"
+
+
+[[services]]
+    internal_port = 8080
+    processes = ["app"]
+    protocol = "tcp"
+    [[services.ports]]
+        handlers = ["http"]
+        port = 80
+        [[services.ports]]
+            handlers = ["tls", "http"]
+            port = 443

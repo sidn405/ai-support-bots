@@ -1,0 +1,20 @@
+{
+    "name": "FitFuel Smoothie Bar",
+    "bot_name": "Blendie",
+    "welcome": "Hey! I’m Blendie. Ask about hours, menu items, or delivery.",
+    "links": {
+        "menu": "https://example.com/fitfuel/menu",
+        "delivery": "https://example.com/fitfuel/delivery"
+    },
+    "faqs": [
+        {"q": "What are your hours?", "a": "We’re open 7am–8pm daily."},
+        {"q": "Do you deliver?", "a": "Yes! Order via Uber Eats or DoorDash → {delivery}."},
+        {"q": "Best protein smoothie?", "a": "The ‘PowerFuel Blend’ has 30g plant protein and no added sugar."},
+        {"q": "Where are you located?", "a": "123 Downtown Ave. Free parking behind the shop."}
+    ],
+    "patterns": [
+        ["(hour|open|close)", "We’re open 7am–8pm daily."],
+        ["(deliver|delivery|uber|doordash)", "We deliver via Uber Eats and DoorDash → {delivery}."],
+        ["(menu|drink|smoothie)", "Browse our menu here → {menu}. Try the PowerFuel Blend!"]
+    ]
+}

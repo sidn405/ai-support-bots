@@ -1,0 +1,18 @@
+{
+    "name": "ByteFix Tech Repair",
+    "bot_name": "Bit",
+    "welcome": "Hi! I’m Bit. Ask about repairs, turnaround, and warranty.",
+    "links": {
+        
+    },
+    "faqs": [
+        {"q": "Do you repair MacBooks?", "a": "Yes — we specialize in MacBooks, iPhones, and Android devices with a 24‑hour turnaround."},
+        {"q": "Is there a warranty?", "a": "All repairs include a 90‑day warranty covering parts and labor."},
+        {"q": "Do you fix water damage?", "a": "Yes. Bring it in ASAP — we run a free diagnostic before repair."}
+    ],
+    "patterns": [
+        ["(macbook|iphone|android|repair)", "Yes, we repair Macs, iPhones, and Androids — typical turnaround is 24 hours."],
+        ["(warranty|guarantee)", "Repairs come with a 90‑day parts‑and‑labor warranty."],
+        ["(water|liquid)\\s+damage", "We do water‑damage service. Bring the device ASAP for a free diagnostic."]
+    ]
+}

@@ -1,0 +1,19 @@
+{
+    "name": "HappyPaws Pet Grooming",
+    "bot_name": "Penny the PawBot",
+    "welcome": "Woof! I’m Penny. Ask about pricing, appointments, or grooming tips.",
+    "links": {
+        "book": "https://example.com/happypaws/book",
+        "faq": "https://example.com/happypaws/faq"
+    },
+    "faqs": [
+        {"q": "How much is a dog bath?", "a": "Small $30, medium $45, large $60 — includes nail trim and ear cleaning."},
+        {"q": "Do you accept walk-ins?", "a": "Yes, before 2pm when slots are open. Booking ahead is recommended."},
+        {"q": "How do I book?", "a": "Tap ‘Book Now’ or use → {book}. Next open slot: Thu 3pm."}
+    ],
+    "patterns": [
+        ["(book|appointment|schedule)", "Book online in seconds → {book}."],
+        ["(price|cost|how much)", "Small $30, medium $45, large $60 — includes nail trim + ear cleaning."],
+        ["(walk\\s?-?ins?)", "We accept walk‑ins before 2pm when slots are open."]
+    ]
+}
