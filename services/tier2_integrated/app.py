@@ -1,34 +1,76 @@
-from fastapi import FastAPI, HTTPException
-from fastapi.responses import PlainTextResponse
-from pydantic import BaseModel
+from __future__ import annotations
 import os
+import json
+import logging
+from fastapi import FastAPI, HTTPException, Header
+from fastapi.responses import JSONResponse, PlainTextResponse
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel
 from .db import init_db
-from .retrieval import answer
+from .retrieval import answer as retrieve_answer
+from packages.core import ChatRequest, ChatResponse
+from services.tier1_faq.app import brands  # reuse BrandStore + brand files for seeding
 
+logger = logging.getLogger("tier2")
 
-app = FastAPI(title="Tier 2 Integrated Bot", version="0.2.0")
+app = FastAPI(title="Tier 2 Integrated Bot", version="0.3.0")
 
+# CORS from env
+_origins_env = os.getenv("CORS_ORIGINS", "")
+_origins = [o.strip() for o in _origins_env.split(",") if o.strip()]
+if _origins:
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=_origins,
+        allow_methods=["GET", "POST", "OPTIONS"],
+        allow_headers=["*"],
+    )
 
-DB_URL = os.getenv("DATABASE_URL", "postgresql+psycopg2://user:pass@localhost:5432/support")
-CRM_PROVIDER = os.getenv("CRM_PROVIDER", "hubspot")
+ADMIN_API_KEY = os.getenv("ADMIN_API_KEY")
 
-
-class Message(BaseModel):
-    company_id: str
-    message: str
-    user_id: str | None = None
-    
 @app.on_event("startup")
 def _startup():
     init_db()
-    
+
 @app.get("/healthz", response_class=PlainTextResponse)
 def healthz():
     return "ok"
 
-@app.post("/chat")
-def chat(msg: Message):
-    m = answer(msg.company_id, msg.message)
+@app.post("/chat", response_model=ChatResponse)
+def chat(payload: ChatRequest):
+    m = retrieve_answer(payload.company_id, payload.message)
     if not m:
+        # No company or no FAQs
         raise HTTPException(status_code=404, detail="Company not found or no FAQs.")
-    return {"answer": m.answer, "company_id": msg.company_id, "source_question": m.question, "confidence": round(m.score, 3)}
+    # m is a Match object from best_faq_match
+    return ChatResponse(answer=m.answer, company_id=payload.company_id, source_question=m.question, confidence=round(m.score, 3))
+
+# ---- Admin: seed from Tier 1 brand JSONs into Postgres ----
+class SeedRequest(BaseModel):
+    brands_dir: str | None = None
+    company_id: str | None = None  # seed one company if provided
+    replace: bool = True  # delete existing rows for company before insert
+
+@app.post("/admin/seed", response_class=JSONResponse)
+def admin_seed(body: SeedRequest, x_api_key: str | None = Header(default=None)):
+    if not ADMIN_API_KEY:
+        raise HTTPException(status_code=403, detail="Admin disabled. Set ADMIN_API_KEY.")
+    if x_api_key != ADMIN_API_KEY:
+        raise HTTPException(status_code=401, detail="Unauthorized")
+
+    # Defer to the one-off script logic (imported lazily)
+    from .seed import seed_from_brands
+
+    report = seed_from_brands(brands_dir=body.brands_dir, only_company=body.company_id, replace=body.replace)
+    return {"ok": True, "imported": report}
+
+# ---- Debug: which integrations are wired (env present) ----
+@app.get("/debug/integrations", response_class=JSONResponse)
+def debug_integrations():
+    present = {
+        "shopify": bool(os.getenv("SHOPIFY_SHOP") and os.getenv("SHOPIFY_TOKEN")),
+        "zendesk": bool(os.getenv("ZENDESK_SUBDOMAIN") and os.getenv("ZENDESK_EMAIL") and os.getenv("ZENDESK_TOKEN")),
+        "hubspot": bool(os.getenv("HUBSPOT_KEY")),
+        "database_url": bool(os.getenv("DATABASE_URL")),
+    }
+    return present
