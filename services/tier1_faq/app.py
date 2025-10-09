@@ -92,7 +92,7 @@ def chat(payload: ChatRequest):
 
     match = best_faq_match(company, user_msg)
     if not match:
-        faq_link = company.get("links", {}).get("faq", "https://help.servmask.com//faq") # Live test of actual website
+        faq_link = company.get("links", {}).get("faq", "https://example.com/faq")
         ans = f"I didn’t find an exact answer. Check our FAQs here: {faq_link}"
         return ChatResponse(answer=ans, source_question=None, confidence=0.2, company_id=company_id)
 

@@ -1,0 +1,16 @@
+{
+  "name": "ServMask",
+  "bot_name": "ServMask Assistant",
+  "welcome": "Hi! Ask me about All-in-One WP Migration, backups, premium licenses, and troubleshooting.",
+  "links": {
+    "faq": "https://help.servmask.com/faq/frequently-asked-questions/",
+    "support": "https://help.servmask.com/knowledgebase/",
+    "contact": "https://servmask.com/contact/"
+  },
+  "faqs": [],
+  "patterns": [
+    ["(faq|help|docs|documentation)", "Browse the FAQ hub → {faq}"],
+    ["(contact|support|ticket)", "Get help → {contact}"],
+    ["(knowledge ?base|kb)", "Search the knowledge base → {support}"]
+  ]
+}
