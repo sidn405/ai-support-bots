@@ -27,6 +27,9 @@ from packages.core import (
 logger = logging.getLogger("tier1")
 logging.basicConfig(level=logging.INFO)
 
+import httpx
+TIER2_URL = os.getenv("TIER2_URL", "http://127.0.0.1:8080")  # your Tier-2 base URL
+
 app = FastAPI(title="Tier 1 Support Chatbot", version="1.0.0")
 brands = BrandStore()
 
@@ -89,12 +92,44 @@ def chat(payload: ChatRequest):
     if not user_msg:
         welcome = company.get("welcome", f"Hi! I’m the {company.get('bot_name','support')} bot.")
         return ChatResponse(answer=welcome, source_question=None, confidence=0.4, company_id=company_id)
+      
+    # If this brand has a search_url, call Tier-2 RAG first
+    if user_msg and company.get("search_url"):
+        try:
+            with httpx.Client(timeout=8.0) as client:
+                r = client.post(f"{TIER2_URL}/rag/ask", json={
+                    "company_id": company_id,
+                    "message": user_msg
+                })
+            if r.status_code == 200:
+                data = r.json()
+                ans = data.get("answer")
+                sources = data.get("sources") or []
+                if ans:
+                    # Append short citations (top 3)
+                    if sources:
+                        cite = "  ".join(
+                            f"[{i+1}] {s.get('title','')}: {s.get('url','')}"
+                            for i, s in enumerate(sources[:3])
+                        )
+                        ans = f"{ans}\n\nSources: {cite}"
+                    return ChatResponse(
+                        answer=ans,
+                        source_question=None,
+                        confidence=0.7,
+                        company_id=company_id,
+                    )
+        except Exception as e:
+            logger.warning("RAG call failed: %s", e)
+    # …then continue to FAQ matcher fallback below
 
     match = best_faq_match(company, user_msg)
     if not match:
         faq_link = company.get("links", {}).get("faq", "https://example.com/faq")
         ans = f"I didn’t find an exact answer. Check our FAQs here: {faq_link}"
         return ChatResponse(answer=ans, source_question=None, confidence=0.2, company_id=company_id)
+      
+    
 
     return ChatResponse(
         answer=match.answer,
@@ -299,6 +334,7 @@ def admin_list_brands(request: Request, key: str | None = Query(default=None)):
 """.format(items=items)
     return HTMLResponse(html_doc, media_type="text/html; charset=utf-8")
 
+
 @app.get("/admin/brand", response_class=HTMLResponse)
 def admin_brand_form(request: Request, company_id: str, key: str | None = Query(default=None)):
     header_key = request.headers.get("x-api-key")
@@ -311,6 +347,8 @@ def admin_brand_form(request: Request, company_id: str, key: str | None = Query(
     name = _html.escape(data.get("name", company_id))
     bot_name = _html.escape(data.get("bot_name", "Support Bot"))
     welcome = _html.escape(data.get("welcome", "Hi! I’m your support bot."))
+    search_url = _html.escape(data.get("search_url", ""))
+
 
     links_text = "\n".join(f"{k}: {v}" for k, v in (data.get("links") or {}).items())
     faqs_list = (data.get("faqs") or [])
@@ -358,6 +396,9 @@ def admin_brand_form(request: Request, company_id: str, key: str | None = Query(
     <input name="bot_name" value="{bot_name}">
 
     <label>Welcome Message</label>
+    <label>Search URL (optional, site root for RAG crawl)</label>
+    <input name="search_url" value="{search_url}" placeholder="https://help.servmask.com/knowledgebase/">
+
     <textarea name="welcome" rows="3">{welcome}</textarea>
 
     <div class="row">
@@ -460,6 +501,7 @@ def admin_brand_form(request: Request, company_id: str, key: str | None = Query(
         welcome=welcome,
         links_text=_html.escape(links_text),
         faqs_text=_html.escape(faqs_text),
+        search_url=search_url,
         patterns_text=_html.escape(patterns_text),
         first_answer_js=first_answer_js,
     )
@@ -476,6 +518,7 @@ async def admin_brand_save(
     welcome: str = Form("Hi! I’m your support bot."),
     links_text: str = Form(""),
     faqs_text: str = Form(""),
+    search_url: str = Form(""),
     patterns_text: str = Form("")
 ):
     header_key = request.headers.get("x-api-key")
@@ -516,6 +559,7 @@ async def admin_brand_save(
         "welcome": welcome.strip() or data.get("welcome", "Hi! I’m your support bot."),
         "links": links,
         "faqs": faqs,
+        "search_url": search_url.strip(),
         "patterns": patterns,
     })
 

@@ -8,3 +8,7 @@ psycopg2-binary>=2.9 # (Tier 2, Postgres driver)
 python-dotenv>=1.0
 pytest
 httpx
+beautifulsoup4
+lxml
+tiktoken
+openai>=1.43

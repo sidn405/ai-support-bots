@@ -10,6 +10,11 @@ from .db import init_db
 from .retrieval import answer as retrieve_answer
 from packages.core import ChatRequest, ChatResponse
 from services.tier1_faq.app import brands  # reuse BrandStore + brand files for seeding
+from fastapi import Body
+from .crawl import crawl as crawl_site
+from .ingest import reindex_company
+from .rag import answer as rag_answer
+
 
 logger = logging.getLogger("tier2")
 
@@ -63,6 +68,32 @@ def admin_seed(body: SeedRequest, x_api_key: str | None = Header(default=None)):
 
     report = seed_from_brands(brands_dir=body.brands_dir, only_company=body.company_id, replace=body.replace)
     return {"ok": True, "imported": report}
+
+@app.post("/admin/crawl")
+def admin_crawl(payload: dict = Body(...), x_api_key: str | None = Header(default=None)):
+    if not ADMIN_API_KEY: raise HTTPException(status_code=403, detail="Admin disabled.")
+    if x_api_key != ADMIN_API_KEY: raise HTTPException(status_code=401, detail="Unauthorized")
+    company_id = payload.get("company_id"); url = payload.get("start_url")
+    max_pages = int(payload.get("max_pages", 50))
+    same_host_only = bool(payload.get("same_host_only", True))
+    if not (company_id and url): raise HTTPException(400, "company_id and start_url required")
+    report = crawl_site(company_id, url, max_pages=max_pages, same_host_only=same_host_only)
+    return report
+
+@app.post("/admin/reindex")
+def admin_reindex(payload: dict = Body(...), x_api_key: str | None = Header(default=None)):
+    if not ADMIN_API_KEY: raise HTTPException(status_code=403, detail="Admin disabled.")
+    if x_api_key != ADMIN_API_KEY: raise HTTPException(status_code=401, detail="Unauthorized")
+    company_id = payload.get("company_id")
+    if not company_id: raise HTTPException(400, "company_id required")
+    return reindex_company(company_id)
+
+@app.post("/rag/ask")
+def rag_ask(payload: dict = Body(...)):
+    company_id = payload.get("company_id"); message = payload.get("message","")
+    if not (company_id and message): raise HTTPException(400, "company_id and message required")
+    result = rag_answer(company_id, message)
+    return result
 
 # ---- Debug: which integrations are wired (env present) ----
 @app.get("/debug/integrations", response_class=JSONResponse)

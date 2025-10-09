@@ -7,10 +7,30 @@
     "support": "https://help.servmask.com/knowledgebase/",
     "contact": "https://servmask.com/contact/"
   },
-  "faqs": [],
+  "faqs": [
+    {
+      "q": "Knowledge Base",
+      "a": "Contacting Support\nCreated:\nSeptember 1, 2018\nhttps://help.servmask.com/wp-content/webpc-passthru.php?src=https://help.servmask.com/wp-content/uploads/2018/09/contacting-support-banner-01.png&nocache=1\nContacting Support\nIf you have any questions or require assistance, ServMask has a dedicated support team that can assist you.\nIf you are having problems with your migration, please read\nfrequently asked questions (https://help.servmask.com/faq/frequently-asked-questions/)\nor try a few things before contacting our support team.\nPlease ensure that you are using the most\nupdated version\nof the plugin and any of its extensions. To avoid any potential conflicts between installed plugins on Your WordPress site, deactivate all of them before beginning an export. After importing the backup, you can reactivate the plugins. Please provide the support team with as much information as possible about the problem, including the\nPHP version\non your site. If you receive an error message, please send them a\nscreenshot.\nCan’t Backup or Export?\nCheck that your server has enough space to save your website.\nCheck that the plugin has permission to create a backup file in your wp-content folder (775).\nCan’t Restore or Import?\nUse the\nTraktor tool (https://help.servmask.com/knowledgebase/traktor-user-guide/)\nto check the consistency of the backup file.\nIssues after Restore or Import\nIf you get a 404 error when trying to open a page, please\nsee this article (https://help.servmask.com/knowledgebase/what-to-do-when-getting-404-page-not-found-after-migration/)\n.\nIf your website is not working, please\nfollow these steps (https://help.servmask.com/knowledgebase/website-broken-after-import/)\n.\nSupport hours of operation\nWeekdays: 8AM to 10PM GMT +7\nWeekends: 9PM to 6AM GMT +7\nYou can contact the support team with\nthis form (https://servmask.com/contact-support)\n."
+    },
+    
+    {
+    "q": "How do I retrieve my license?",
+    "a": "Retrieve your license → https://servmask.com/lost-purchase"
+    }
+
+  ],
   "patterns": [
-    ["(faq|help|docs|documentation)", "Browse the FAQ hub → {faq}"],
-    ["(contact|support|ticket)", "Get help → {contact}"],
-    ["(knowledge ?base|kb)", "Search the knowledge base → {support}"]
-  ]
+  ["(license|licen[sc]e key|premium key|retrieve.*license|lost.*license)", "Retrieve your license → https://servmask.com/lost-purchase"],
+  ["(refund|money[- ]?back|refund policy)", "Refund policy → https://servmask.com/refund-policy/"],
+  ["(contact|support|help|ticket|email us)", "Get help → https://servmask.com/contact/"],
+  ["(knowledge ?base|kb|docs|documentation)", "Knowledge base → https://help.servmask.com/knowledgebase/"],
+  ["(support hours|hours of operation|business hours|office hours)", "Our team’s contact options → https://servmask.com/contact/"],
+  ["(unlimited extension|all-in-one.*unlimited|install.*unlimited)", "Install the Unlimited Extension → https://servmask.com/unlimited-extension/"],
+  ["(export.*out of (disk|space)|out of disk space)", "“Out of disk space” troubleshooting → https://help.servmask.com/knowledgebase/out-of-disk-space/"],
+  ["(wordpress.*does not recognize.*images|images not recognized)", "Images not recognized – fix → https://help.servmask.com/knowledgebase/images-are-not-recognized/"],
+  ["(seek to offset|offset on file|seek error)", "“Unable to seek to offset on file” – fix → https://help.servmask.com/knowledgebase/unable-to-seek-to-offset-on-file/"],
+  ["(call you|phone number|telephone)", "We don’t provide phone support; use the contact form → https://servmask.com/contact/"]
+]
+
+  
 }
