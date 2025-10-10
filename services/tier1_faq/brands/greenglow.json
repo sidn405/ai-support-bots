@@ -1,23 +1,31 @@
 {
-    "name": "GreenGlow Skincare",
-    "bot_name": "Gloria",
-    "welcome": "Hi! I’m Gloria from GreenGlow. Ask me about orders, shipping, returns, or ingredients.",
-    "links": {
-        "track": "https://example.com/greenglow/track",
-        "returns": "https://example.com/greenglow/returns",
-        "faq": "https://example.com/greenglow/faq"
-    },
-    "faqs": [
-        {"q": "Where is my order?", "a": "You can track your GreenGlow order here → {track}. Typical shipping is 3–5 business days."},
-        {"q": "Are your products vegan?", "a": "Yes! All GreenGlow products are 100% vegan and cruelty‑free."},
-        {"q": "How do I start a return?", "a": "Returns are accepted within 30 days of delivery. Start here → {returns}."},
-        {"q": "What are the shipping options?", "a": "Standard (3–5 days) and Expedited (1–2 days) at checkout."},
-        {"q": "What’s good for dry skin?", "a": "Our ‘HydraGlow Serum’ is formulated for dry and sensitive skin."},
-        {"q": "What time is support available?", "a": "We reply 7 days a week, 9am–6pm CT via chat or email."}
+  "name": "GreenGlow Skincare",
+  "bot_name": "Gloria",
+  "welcome": "Hi! I’m Gloria from GreenGlow. Ask me about orders, shipping, returns, or ingredients.",
+  "links": {
+    "track": "https://example.com/greenglow/track",
+    "returns": "https://example.com/greenglow/returns",
+    "faq": "https://example.com/greenglow/faq"
+  },
+  "faqs": [
+    {
+      "q": "Where is my order?",
+      "a": "You can track your GreenGlow order here → {track}. Typical shipping is 3–5 business days.\r\n\r\nAre your products vegan?::Yes! All GreenGlow products are 100% vegan and cruelty‑free.\r\n\r\nHow do I start a return?::Returns are accepted within 30 days of delivery. Start here → {returns}.\r\n\r\nWhat are the shipping options?::Standard (3–5 days) and Expedited (1–2 days) at checkout.\r\n\r\nWhat’s good for dry skin?::Our ‘HydraGlow Serum’ is formulated for dry and sensitive skin.\r\n\r\nWhat time is support available?::We reply 7 days a week, 9am–6pm CT via chat or email."
+    }
+  ],
+  "patterns": [
+    [
+      "(track|where.*order|order.*status)",
+      "You can track your order here → {track}."
     ],
-    "patterns": [
-        ["(track|where.*order|order.*status)", "You can track your order here → {track}."],
-        ["(refund|return|exchange)", "You can start your return here → {returns}. Returns accepted within 30 days."],
-        ["(hours|open|close)", "Support is available 9am–6pm CT, daily."]
+    [
+      "(refund|return|exchange)",
+      "You can start your return here → {returns}. Returns accepted within 30 days."
+    ],
+    [
+      "(hours|open|close)",
+      "Support is available 9am–6pm CT, daily."
     ]
+  ],
+  "search_url": ""
 }

@@ -7,7 +7,7 @@ import html as _html
 from typing import Optional, Dict, Any, List
 
 from fastapi import FastAPI, HTTPException, Header, Request, Form, Query
-from fastapi.responses import HTMLResponse, PlainTextResponse, JSONResponse
+from fastapi.responses import HTMLResponse, PlainTextResponse, JSONResponse, RedirectResponse
 
 # Optional CORS (set CORS_ORIGINS="https://site1.com,https://site2.com")
 try:
@@ -32,6 +32,10 @@ TIER2_URL = os.getenv("TIER2_URL", "http://127.0.0.1:8080")  # your Tier-2 base 
 
 app = FastAPI(title="Tier 1 Support Chatbot", version="1.0.0")
 brands = BrandStore()
+
+@app.get("/debug/admin", response_class=JSONResponse)
+def debug_admin():
+    return {"has_admin_key": bool(ADMIN_API_KEY)}
 
 ADMIN_API_KEY = os.getenv("ADMIN_API_KEY")
 
@@ -127,9 +131,7 @@ def chat(payload: ChatRequest):
     if not match:
         faq_link = company.get("links", {}).get("faq", "https://example.com/faq")
         ans = f"I didn’t find an exact answer. Check our FAQs here: {faq_link}"
-        return ChatResponse(answer=ans, source_question=None, confidence=0.2, company_id=company_id)
-      
-    
+        return ChatResponse(answer=ans, source_question=None, confidence=0.2, company_id=company_id)  
 
     return ChatResponse(
         answer=match.answer,
@@ -310,269 +312,143 @@ def _check_admin_key(query_key: str | None, header_key: str | None):
         return
     raise HTTPException(status_code=401, detail="Unauthorized: invalid API key")
 
+from fastapi.responses import HTMLResponse
+
 @app.get("/admin/brands", response_class=HTMLResponse)
-def admin_list_brands(request: Request, key: str | None = Query(default=None)):
-    header_key = request.headers.get("x-api-key")
-    _check_admin_key(key, header_key)
+def admin_list_brands(key: str | None = None):
+    if ADMIN_API_KEY and key != ADMIN_API_KEY:
+        raise HTTPException(status_code=401, detail="Unauthorized: invalid API key")
 
     ids = brands.list_ids()
     items = "\n".join(
         f'<li><a href="/admin/brand?company_id={_html.escape(i)}&key={_html.escape(key or "")}">{_html.escape(i)}</a></li>'
         for i in ids
     )
-    html_doc = """
-<!doctype html>
+    html_doc = f"""<!doctype html>
 <html><head><meta charset="utf-8"><title>Brands</title>
-<style>body{font-family:system-ui,Segoe UI,Roboto;margin:20px} a{color:#2563eb;text-decoration:none} ul{line-height:1.9}</style>
+<style>body{{font-family:system-ui,Segoe UI,Roboto;margin:20px}} a{{color:#2563eb;text-decoration:none}} ul{{line-height:1.9}}</style>
 </head><body>
   <h1>Brands</h1>
-  <ul>
-    {items}
-  </ul>
+  <ul>{items}</ul>
   <p><a href="/">↩ API root</a></p>
-</body></html>
-""".format(items=items)
+</body></html>"""
     return HTMLResponse(html_doc, media_type="text/html; charset=utf-8")
 
-
 @app.get("/admin/brand", response_class=HTMLResponse)
-def admin_brand_form(request: Request, company_id: str, key: str | None = Query(default=None)):
-    header_key = request.headers.get("x-api-key")
-    _check_admin_key(key, header_key)
+def admin_brand_form(company_id: str, key: str | None = Query(default=None)):
+    # minimal key check (matches /admin/brands)
+    if ADMIN_API_KEY and key != ADMIN_API_KEY:
+        raise HTTPException(status_code=401, detail="Unauthorized: invalid API key")
 
-    data = brands.get(company_id)
-    if not data:
-        raise HTTPException(status_code=404, detail="Company not found")
+    data = brands.get(company_id) or {}
 
     name = _html.escape(data.get("name", company_id))
     bot_name = _html.escape(data.get("bot_name", "Support Bot"))
     welcome = _html.escape(data.get("welcome", "Hi! I’m your support bot."))
     search_url = _html.escape(data.get("search_url", ""))
 
+    links_text = "\n".join(f"{_html.escape(k)}: {_html.escape(v)}" for k, v in (data.get("links") or {}).items())
+    faqs_text = "\n\n".join(f"{(_html.escape(it.get('q','')))}::{(_html.escape(it.get('a','')))}" for it in (data.get("faqs") or []))
+    patterns_text = "\n".join(f"{_html.escape(p[0])}::{_html.escape(p[1])}" for p in (data.get("patterns") or []))
 
-    links_text = "\n".join(f"{k}: {v}" for k, v in (data.get("links") or {}).items())
-    faqs_list = (data.get("faqs") or [])
-    faqs_text = "\n".join(f"{it.get('q','')}::{it.get('a','')}" for it in faqs_list)
-    patterns = data.get("patterns") or []
-    patterns_text = "\n".join(f"{p[0]}::{p[1]}" for p in patterns)
-
-    first_answer = ""
-    for it in faqs_list:
-        a = it.get("a")
-        if a:
-            first_answer = a
-            break
-    first_answer_js = json.dumps(first_answer)
-
-    html_doc = """
-<!doctype html>
-<html>
-<head>
-  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Edit Brand — {company_id}</title>
-  <style>
-    body{{font-family:system-ui,Segoe UI,Roboto;margin:24px;}}
-    input,textarea{{width:100%;padding:10px;border:1px solid #e5e7eb;border-radius:10px;}}
-    label{{display:block;margin:14px 0 6px;font-weight:600;}}
-    .row{{display:grid;grid-template-columns:1fr 1fr;gap:16px}}
-    .actions{{margin-top:16px;display:flex;gap:10px;flex-wrap:wrap}}
-    button{{padding:10px 14px;border:0;border-radius:10px;background:#2563eb;color:#fff;cursor:pointer}}
-    .muted{{opacity:.8;font-size:12px}}
-    .card{{max-width:980px}}
-    .box{{min-height:72px;background:#f8fafc;border:1px solid #e5e7eb;border-radius:10px;padding:10px;white-space:pre-wrap}}
-  </style>
-</head>
-<body>
-  <div class="card">
-  <h1>Edit Brand — {company_id}</h1>
+    html_doc = f"""<!doctype html>
+<html><head><meta charset="utf-8"><title>Edit {name}</title>
+<style>
+body{{font-family:system-ui,Segoe UI,Roboto;margin:20px;max-width:920px}}
+label{{display:block;margin-top:14px;font-weight:600}}
+input,textarea{{width:100%;padding:10px;border:1px solid #e5e7eb;border-radius:8px}}
+.small{{opacity:.7;font-size:12px}}
+button{{margin-top:16px;padding:10px 16px;border:0;border-radius:8px;background:#2563eb;color:#fff;cursor:pointer}}
+</style></head><body>
+  <h1>Edit brand: {name}</h1>
   <form method="post" action="/admin/brand">
-    <input type="hidden" name="company_id" value="{company_id}">
-    <input type="hidden" name="key" value="{key}">
-
-    <label>Company Name</label>
+    <input type="hidden" name="company_id" value="{_html.escape(company_id)}">
+    <input type="hidden" name="key" value="{_html.escape(key or '')}">
+    <label>Display Name</label>
     <input name="name" value="{name}">
-
     <label>Bot Name</label>
     <input name="bot_name" value="{bot_name}">
-
     <label>Welcome Message</label>
-    <label>Search URL (optional, site root for RAG crawl)</label>
+    <input name="welcome" value="{welcome}">
+    <label>Search URL (optional, enables RAG via Tier-2)</label>
     <input name="search_url" value="{search_url}" placeholder="https://help.servmask.com/knowledgebase/">
 
-    <textarea name="welcome" rows="3">{welcome}</textarea>
+    <label>Links (one per line: key: value)</label>
+    <textarea name="links" rows="6">{links_text}</textarea>
 
-    <div class="row">
-      <div>
-        <label>Links (one per line: key: value)</label>
-        <textarea name="links_text" rows="8">{links_text}</textarea>
-        <div class="muted">Placeholders like {{track}} or {{returns}} can be used in answers.</div>
-      </div>
-      <div>
-        <label>FAQs (one per line: Question::Answer)</label>
-        <textarea name="faqs_text" rows="8">{faqs_text}</textarea>
-      </div>
-    </div>
+    <label>FAQs (one per block: Question::Answer)</label>
+    <textarea name="faqs" rows="12">{faqs_text}</textarea>
 
-    <label>Patterns (optional, one per line: regex::answer)</label>
-    <textarea name="patterns_text" rows="6">{patterns_text}</textarea>
+    <label>Patterns (one per line: regex::answer)</label>
+    <textarea name="patterns" rows="8">{patterns_text}</textarea>
 
-    <h3 style="margin-top:22px">Live Placeholder Preview</h3>
-    <div class="row">
-      <div>
-        <label>Answer template</label>
-        <textarea id="preview_answer" rows="3" placeholder="Type an answer with {{track}}, {{returns}}, etc.">Track here → {{track}}.</textarea>
-        <div class="actions" style="margin-top:8px">
-          <button type="button" id="use_first">Use first FAQ answer</button>
-        </div>
-        <div class="muted">Rendered using current Links (left). Unset keys stay as {{key}}.</div>
-      </div>
-      <div>
-        <label>Rendered preview</label>
-        <div id="preview_render" class="box">(empty)</div>
-        <div id="preview_missing" class="muted"></div>
-      </div>
-    </div>
-
-    <div class="actions">
-      <button type="submit">💾 Save</button>
-      <a href="/admin/brands?key={key}"><button type="button">Cancel</button></a>
-    </div>
+    <button type="submit">Save</button>
+    <p class="small"><a href="/admin/brands?key={_html.escape(key or '')}">← Back to brands</a></p>
   </form>
-  <p class="muted">Tip: Use placeholders from Links in your answers, e.g. "Track here → {{track}}".</p>
-  </div>
-
-  <script>
-  const FIRST_ANSWER = {first_answer_js};
-
-  function parseLinks(text){{
-    const obj = {{}};
-    text.split(/\\r?\\n/).forEach(line=>{{
-      line = line.trim();
-      if(!line) return;
-      const idx = line.indexOf(":");
-      if(idx < 0) return;
-      const k = line.slice(0, idx).trim();
-      const v = line.slice(idx+1).trim();
-      if(k) obj[k] = v;
-    }});
-    return obj;
-  }}
-
-  const $links = document.querySelector('textarea[name="links_text"]');
-  const $answer = document.getElementById('preview_answer');
-  const $out = document.getElementById('preview_render');
-  const $miss = document.getElementById('preview_missing');
-  const $useFirst = document.getElementById('use_first');
-
-  function updatePreview(){{
-    const links = parseLinks($links.value);
-    const tpl = $answer.value || '';
-    const re = /\\{{([a-zA-Z0-9_]+)\\}}/g; // matches {key}
-    const missing = new Set();
-    tpl.replace(re, (m,k)=>{{ if(!(k in links)) missing.add(k); return m; }});
-    const rendered = tpl.replace(re, (m,k)=> (k in links ? links[k] : m));
-    $out.textContent = rendered || '(empty)';
-    $miss.textContent = missing.size ? ('Missing keys: ' + Array.from(missing).join(', ')) : '';
-  }}
-
-  if ($useFirst) {{
-    if (!FIRST_ANSWER) {{
-      $useFirst.disabled = true;
-      $useFirst.title = 'No FAQs found for this brand.';
-    }} else {{
-      $useFirst.addEventListener('click', ()=>{
-        $answer.value = FIRST_ANSWER;
-        updatePreview();
-      });
-    }}
-  }}
-
-  $links.addEventListener('input', updatePreview);
-  $answer.addEventListener('input', updatePreview);
-  updatePreview();
-  </script>
-</body>
-</html>
-""".format(
-        company_id=_html.escape(company_id),
-        key=_html.escape(key or ""),
-        name=name,
-        bot_name=bot_name,
-        welcome=welcome,
-        links_text=_html.escape(links_text),
-        faqs_text=_html.escape(faqs_text),
-        search_url=search_url,
-        patterns_text=_html.escape(patterns_text),
-        first_answer_js=first_answer_js,
-    )
-
+</body></html>"""
     return HTMLResponse(html_doc, media_type="text/html; charset=utf-8")
 
-@app.post("/admin/brand", response_class=HTMLResponse)
-async def admin_brand_save(
-    request: Request,
+
+@app.post("/admin/brand")
+def admin_brand_save(
     company_id: str = Form(...),
     key: str | None = Form(default=None),
     name: str = Form(""),
-    bot_name: str = Form("Support Bot"),
-    welcome: str = Form("Hi! I’m your support bot."),
-    links_text: str = Form(""),
-    faqs_text: str = Form(""),
+    bot_name: str = Form(""),
+    welcome: str = Form(""),
     search_url: str = Form(""),
-    patterns_text: str = Form("")
+    links: str = Form(""),
+    faqs: str = Form(""),
+    patterns: str = Form(""),
 ):
-    header_key = request.headers.get("x-api-key")
-    _check_admin_key(key, header_key)
+    if ADMIN_API_KEY and key != ADMIN_API_KEY:
+        raise HTTPException(status_code=401, detail="Unauthorized: invalid API key")
 
-    data = brands.get(company_id) or {}
-
-    # Parse "key: value" per line
-    links: dict[str, str] = {}
-    for raw in (links_text or "").splitlines():
-        line = raw.strip()
+    # parse links
+    links_dict = {}
+    for line in (links or "").splitlines():
+        line = line.strip()
         if not line or ":" not in line:
             continue
         k, v = line.split(":", 1)
-        links[k.strip()] = v.strip()
+        links_dict[k.strip()] = v.strip()
 
-    # Parse "Question::Answer" per line
-    faqs: list[dict[str, str]] = []
-    for raw in (faqs_text or "").splitlines():
-        line = raw.strip()
-        if not line or "::" not in line:
+    # parse faqs
+    faqs_list = []
+    for block in (faqs or "").split("\n\n"):
+        block = block.strip()
+        if not block or "::" not in block:
             continue
-        q, a = line.split("::", 1)
-        faqs.append({"q": q.strip(), "a": a.strip()})
+        q, a = block.split("::", 1)
+        q, a = q.strip(), a.strip()
+        if q and a:
+            faqs_list.append({"q": q, "a": a})
 
-    # Parse "regex::answer" per line
-    patterns: list[list[str]] = []
-    for raw in (patterns_text or "").splitlines():
-        line = raw.strip()
+    # parse patterns
+    patterns_list = []
+    for line in (patterns or "").splitlines():
+        line = line.strip()
         if not line or "::" not in line:
             continue
         rgx, ans = line.split("::", 1)
-        patterns.append([rgx.strip(), ans.strip()])
+        rgx, ans = rgx.strip(), ans.strip()
+        if rgx and ans:
+            patterns_list.append([rgx, ans])
 
-    data.update({
-        "name": name.strip() or data.get("name", company_id),
-        "bot_name": bot_name.strip() or data.get("bot_name", "Support Bot"),
-        "welcome": welcome.strip() or data.get("welcome", "Hi! I’m your support bot."),
-        "links": links,
-        "faqs": faqs,
-        "search_url": search_url.strip(),
-        "patterns": patterns,
+    brand = brands.get(company_id) or {}
+    brand.update({
+        "name": name.strip() or company_id,
+        "bot_name": bot_name.strip() or "Support Bot",
+        "welcome": welcome.strip() or "Hi! I’m your support bot.",
+        "search_url": (search_url or "").strip(),
+        "links": links_dict,
+        "faqs": faqs_list,
+        "patterns": patterns_list,
     })
+    brands.put(company_id, brand)
 
-    brands.put(company_id, data)
+    return RedirectResponse(
+        url=f"/admin/brand?company_id={company_id}&key={_html.escape(key or '')}",
+        status_code=303,
+    )
 
-    html_doc = """
-<!doctype html>
-<html><head><meta charset="utf-8"><title>Saved</title>
-<meta http-equiv="refresh" content="1; url=/admin/brand?company_id={company_id}&key={key}">
-<style>body{font-family:system-ui,Segoe UI,Roboto;margin:24px}</style>
-</head><body>
-  <h2>✅ Saved <code>{company_id}</code></h2>
-  <p>Returning to editor… <a href="/admin/brand?company_id={company_id}&key={key}">Click here if not redirected</a>.</p>
-</body></html>
-""".format(company_id=_html.escape(company_id), key=_html.escape(key or ""))
-    return HTMLResponse(html_doc, media_type="text/html; charset=utf-8")

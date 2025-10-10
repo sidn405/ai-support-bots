@@ -1,5 +1,7 @@
 from __future__ import annotations
 import os, math
+import json
+from .db import engine, EMBED_DIM, USE_PGVECTOR
 from typing import List, Tuple
 from sqlalchemy import text
 from .db import engine, EMBED_DIM
@@ -44,18 +46,32 @@ def embed_chunks(chunks: List[str]) -> List[List[float]]:
 
 def reindex_company(company_id: str, max_docs: int = 200):
     with engine.begin() as cx:
-        docs = cx.execute(text("SELECT id, content FROM web_docs WHERE company_id=:c ORDER BY crawled_at DESC LIMIT :n"),
-                          {"c": company_id, "n": max_docs}).fetchall()
-        # wipe existing embeddings/chunks
-        cx.execute(text("DELETE FROM web_embeddings USING web_chunks WHERE web_embeddings.doc_id=web_chunks.doc_id AND web_embeddings.chunk_index=web_chunks.chunk_index AND web_chunks.doc_id IN (SELECT id FROM web_docs WHERE company_id=:c)"), {"c": company_id})
-        cx.execute(text("DELETE FROM web_chunks WHERE doc_id IN (SELECT id FROM web_docs WHERE company_id=:c)"), {"c": company_id})
+        docs = cx.execute(text(
+            "SELECT id, content FROM web_docs WHERE company_id=:c ORDER BY crawled_at DESC LIMIT :n"
+        ), {"c": company_id, "n": max_docs}).fetchall()
+
+        # wipe existing
+        cx.execute(text("""
+          DELETE FROM web_embeddings USING web_chunks
+          WHERE web_embeddings.doc_id=web_chunks.doc_id
+            AND web_embeddings.chunk_index=web_chunks.chunk_index
+            AND web_chunks.doc_id IN (SELECT id FROM web_docs WHERE company_id=:c)
+        """), {"c": company_id})
+        cx.execute(text("DELETE FROM web_chunks WHERE doc_id IN (SELECT id FROM web_docs WHERE company_id=:c)"),
+                   {"c": company_id})
+
         for doc_id, content in docs:
             chunks = _chunk(content)
             embeds = embed_chunks(chunks)
             for idx, (ch, vec) in enumerate(zip(chunks, embeds)):
                 cx.execute(text("INSERT INTO web_chunks (doc_id, chunk_index, text) VALUES (:d,:i,:t)"),
                            {"d": doc_id, "i": idx, "t": ch})
-                # vector -> pgvector literal
-                cx.execute(text("INSERT INTO web_embeddings (doc_id, chunk_index, embedding) VALUES (:d,:i,:e)"),
-                           {"d": doc_id, "i": idx, "e": vec})
+                if USE_PGVECTOR:
+                    cx.execute(text(
+                        "INSERT INTO web_embeddings (doc_id, chunk_index, embedding) VALUES (:d,:i,:e)"
+                    ), {"d": doc_id, "i": idx, "e": vec})
+                else:
+                    cx.execute(text(
+                        "INSERT INTO web_embeddings (doc_id, chunk_index, embedding) VALUES (:d,:i,:e)"
+                    ), {"d": doc_id, "i": idx, "e": json.dumps(vec)})
     return {"docs_indexed": len(docs)}

@@ -1,28 +1,55 @@
 from __future__ import annotations
 import os
+import math, json
 from sqlalchemy import text
-from .db import engine
+from .db import engine, USE_PGVECTOR
 from .ingest import embed_chunks
+
 USE_OPENAI = bool(os.getenv("OPENAI_API_KEY"))
 if USE_OPENAI:
     from openai import OpenAI
     _client = OpenAI(api_key=os.getenv("OPENAI_API_KEY"))
     _CHAT_MODEL = os.getenv("CHAT_MODEL", "gpt-4o-mini")
 
+def _cosine(a, b):
+    num = sum(x*y for x, y in zip(a, b))
+    da = math.sqrt(sum(x*x for x in a)) or 1e-8
+    db = math.sqrt(sum(y*y for y in b)) or 1e-8
+    return num / (da * db)
+
 def search_chunks(company_id: str, query: str, k: int = 6):
     qvec = embed_chunks([query])[0]
-    # cosine distance search
-    rows = engine.execute(text("""
-      SELECT d.url, d.title, c.text,
-             1 - (e.embedding <=> :qvec) AS score
-      FROM web_embeddings e
-      JOIN web_chunks c ON (c.doc_id=e.doc_id AND c.chunk_index=e.chunk_index)
-      JOIN web_docs d ON (d.id=e.doc_id)
-      WHERE d.company_id=:c
-      ORDER BY e.embedding <=> :qvec
-      LIMIT :k
-    """), {"qvec": qvec, "c": company_id, "k": k}).mappings().all()
-    return rows
+    if USE_PGVECTOR:
+        rows = engine.execute(text("""
+          SELECT d.url, d.title, c.text,
+                 1 - (e.embedding <=> :qvec) AS score
+          FROM web_embeddings e
+          JOIN web_chunks c ON (c.doc_id=e.doc_id AND c.chunk_index=e.chunk_index)
+          JOIN web_docs d ON (d.id=e.doc_id)
+          WHERE d.company_id=:c
+          ORDER BY e.embedding <=> :qvec
+          LIMIT :k
+        """), {"qvec": qvec, "c": company_id, "k": k}).mappings().all()
+        return rows
+    else:
+        # brute-force over a capped set (good for dev/small sites)
+        pool = engine.execute(text("""
+          SELECT d.url, d.title, c.text, e.embedding
+          FROM web_embeddings e
+          JOIN web_chunks c ON (c.doc_id=e.doc_id AND c.chunk_index=e.chunk_index)
+          JOIN web_docs d ON (d.id=e.doc_id)
+          WHERE d.company_id=:c
+          LIMIT :m
+        """), {"c": company_id, "m": 5000}).mappings().all()
+        scored = []
+        for r in pool:
+            emb = r["embedding"]
+            if isinstance(emb, str):
+                emb = json.loads(emb)
+            score = _cosine(qvec, emb)
+            scored.append({"url": r["url"], "title": r["title"], "text": r["text"], "score": score})
+        scored.sort(key=lambda x: x["score"], reverse=True)
+        return scored[:k]
 
 def answer(company_id: str, question: str) -> dict:
     hits = search_chunks(company_id, question, k=6)
