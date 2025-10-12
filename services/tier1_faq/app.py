@@ -1,12 +1,11 @@
 from __future__ import annotations
-
-import os
+import os, httpx
 import json
 import logging
 import html as _html
 from typing import Optional, Dict, Any, List
-
-from fastapi import FastAPI, HTTPException, Header, Request, Form, Query
+import uuid
+from fastapi import FastAPI, HTTPException, Header, Request, Form, Query, Response
 from fastapi.responses import HTMLResponse, PlainTextResponse, JSONResponse, RedirectResponse
 
 # Optional CORS (set CORS_ORIGINS="https://site1.com,https://site2.com")
@@ -27,11 +26,23 @@ from packages.core import (
 logger = logging.getLogger("tier1")
 logging.basicConfig(level=logging.INFO)
 
-import httpx
+
 TIER2_URL = os.getenv("TIER2_URL", "http://127.0.0.1:8080")  # your Tier-2 base URL
+NEED_AGENT = ("agent", "human", "representative", "live person", "support team", "someone", "real person")
+TIER3_URL = os.getenv("TIER3_URL", "http://127.0.0.1:9090")
+
 
 app = FastAPI(title="Tier 1 Support Chatbot", version="1.0.0")
 brands = BrandStore()
+
+# helper
+def _get_session_id(request: Request, response: Response) -> str:
+    sid = request.cookies.get("sid")
+    if not sid:
+        sid = str(uuid.uuid4())
+        # 30 days, lax cookie
+        response.set_cookie("sid", sid, max_age=60*60*24*30, samesite="Lax")
+    return sid
 
 @app.get("/debug/admin", response_class=JSONResponse)
 def debug_admin():
@@ -85,60 +96,114 @@ def root():
 def healthz():
     return "ok"
 
-@app.post("/chat", response_model=ChatResponse)
-def chat(payload: ChatRequest):
-    company_id = (payload.company_id or "").strip().lower()
-    company = brands.get(company_id)
-    if not company:
-        raise HTTPException(status_code=404, detail=f"Unknown company_id '{company_id}'")
 
-    user_msg = (payload.message or "").strip()
-    if not user_msg:
-        welcome = company.get("welcome", f"Hi! I’m the {company.get('bot_name','support')} bot.")
-        return ChatResponse(answer=welcome, source_question=None, confidence=0.4, company_id=company_id)
-      
-    # If this brand has a search_url, call Tier-2 RAG first
-    if user_msg and company.get("search_url"):
-        try:
-            with httpx.Client(timeout=8.0) as client:
-                r = client.post(f"{TIER2_URL}/rag/ask", json={
-                    "company_id": company_id,
-                    "message": user_msg
-                })
-            if r.status_code == 200:
-                data = r.json()
-                ans = data.get("answer")
-                sources = data.get("sources") or []
-                if ans:
-                    # Append short citations (top 3)
-                    if sources:
-                        cite = "  ".join(
-                            f"[{i+1}] {s.get('title','')}: {s.get('url','')}"
-                            for i, s in enumerate(sources[:3])
+
+@app.post("/chat", response_model=ChatResponse)
+def chat(req: ChatRequest, request: Request, response: Response):
+    try:
+        company_id = req.company_id
+        user_msg = (req.message or "").strip()
+        company = brands.get(company_id) or {}
+
+        # --- session id (cookie) ---
+        session_id = _get_session_id(request, response)
+
+        # --- human intent? ---
+        asked_human = any(w in user_msg.lower() for w in NEED_AGENT)
+        if not company:
+            raise HTTPException(status_code=404, detail=f"Unknown company_id '{company_id}'")
+
+        user_msg = (req.message or "").strip()
+        if not user_msg:
+            welcome = company.get("welcome", f"Hi! I’m the {company.get('bot_name','support')} bot.")
+            return ChatResponse(answer=welcome, source_question=None, confidence=0.4, company_id=company_id)
+        
+        # --- try Tier-2 RAG first (unchanged) ---
+        if user_msg and company.get("search_url"):
+            try:
+                with httpx.Client(timeout=8.0) as client:
+                    r = client.post(f"{TIER2_URL}/rag/ask", json={"company_id": company_id, "message": user_msg})
+                if r.status_code == 200:
+                    data = r.json()
+                    ans = data.get("answer")
+                    sources = data.get("sources") or []
+                    if ans:
+                        if sources:
+                            cite = "  ".join(f"[{i+1}] {s.get('title','')}: {s.get('url','')}" for i, s in enumerate(sources[:3]))
+                            ans = f"{ans}\n\nSources: {cite}"
+                        # High confidence from RAG
+                        return ChatResponse(answer=ans, source_question=None, confidence=0.7, company_id=company_id)
+            except Exception as e:
+                logger.warning("RAG call failed: %s", e)
+
+        # --- FAQ fallback (compute resp_confidence here) ---
+        match = best_faq_match(company, user_msg)
+        if match:
+            resp_confidence = float(getattr(match, "score", 0.0) or 0.0)
+            # human handoff if asked or low confidence
+            if asked_human or resp_confidence < 0.35:
+                try:
+                    with httpx.Client(timeout=8.0) as c3:
+                        r = c3.post(f"{TIER3_URL}/handoff/request", json={
+                            "company_id": company_id,
+                            "user_id": session_id,
+                            "subject": user_msg[:120]
+                        })
+                    if r.status_code == 200:
+                        hid = r.json().get("handoff_id")
+                        return ChatResponse(
+                            answer=f"Okay—connecting you to a human agent now. Your session: {hid}. I’ll relay your messages here.",
+                            source_question=None,
+                            confidence=0.5,
+                            company_id=company_id,
                         )
-                        ans = f"{ans}\n\nSources: {cite}"
+                except Exception as e:
+                    logger.warning("Tier3 handoff failed: %s", e)
+
+            return ChatResponse(
+                answer=match.answer,
+                source_question=match.question,
+                confidence=round(resp_confidence, 3),
+                company_id=company_id,
+            )
+
+        # --- no match at all (resp_confidence = 0.0) ---
+        resp_confidence = 0.0
+        if asked_human:
+            try:
+                with httpx.Client(timeout=8.0) as c3:
+                    r = c3.post(f"{TIER3_URL}/handoff/request", json={
+                        "company_id": company_id,
+                        "user_id": session_id,
+                        "subject": user_msg[:120]
+                    })
+                if r.status_code == 200:
+                    hid = r.json().get("handoff_id")
                     return ChatResponse(
-                        answer=ans,
+                        answer=f"Connecting you to a human agent now. Your session: {hid}.",
                         source_question=None,
-                        confidence=0.7,
+                        confidence=0.5,
                         company_id=company_id,
                     )
-        except Exception as e:
-            logger.warning("RAG call failed: %s", e)
-    # …then continue to FAQ matcher fallback below
+            except Exception as e:
+                logger.warning("Tier3 handoff (no-match) failed: %s", e)
 
-    match = best_faq_match(company, user_msg)
-    if not match:
+        # fallback: point to FAQ
         faq_link = company.get("links", {}).get("faq", "https://example.com/faq")
         ans = f"I didn’t find an exact answer. Check our FAQs here: {faq_link}"
-        return ChatResponse(answer=ans, source_question=None, confidence=0.2, company_id=company_id)  
-
-    return ChatResponse(
-        answer=match.answer,
-        source_question=match.question,
-        confidence=round(match.score, 3),
-        company_id=company_id,
-    )
+        return ChatResponse(answer=ans, source_question=None, confidence=resp_confidence, company_id=company_id)
+    
+    except Exception as e:
+        logger.exception("Chat failed: %s", e)
+        return JSONResponse(
+            {
+                "answer": "Sorry — something went wrong on my end.",
+                "source_question": None,
+                "confidence": 0.0,
+                "company_id": req.company_id,
+            },
+            status_code=500,
+        )
 
 # Optional: GET helper for quick browser testing
 @app.get("/chat", response_model=ChatResponse)
@@ -174,11 +239,14 @@ def widget(company_id: str = "greenglow"):
   </div>
   <script>
   const COMPANY_ID = {company_id_js};
+  const TIER3_URL = (window.TIER3_URL) || 'http://127.0.0.1:9090'; // <— change for prod
+  let HANDOFF_ID = null;
+
   const $messages = document.getElementById('messages');
   const $input = document.getElementById('input');
   const $send = document.getElementById('send');
 
-  function addMsg(text, who='bot') {{
+function addMsg(text, who='bot') {{
     const wrap = document.createElement('div');
     wrap.className = 'msg ' + who;
     const bub = document.createElement('div');
@@ -187,7 +255,11 @@ def widget(company_id: str = "greenglow"):
     wrap.appendChild(bub);
     $messages.appendChild(wrap);
     $messages.scrollTop = $messages.scrollHeight;
+    // Capture "Your session: <uuid>" for Tier-3
+    const m = /Your session:\s*([0-9a-f-]{{36}})/i.exec(text);
+    if (m) HANDOFF_ID = m[1];
   }}
+
 
   function fetchWithTimeout(url, opts = {{}}, timeoutMs = 6000){{
     const controller = new AbortController();
@@ -212,24 +284,44 @@ def widget(company_id: str = "greenglow"):
   $send.addEventListener('click', send);
   $input.addEventListener('keydown', (e) => {{ if (e.key === 'Enter') send(); }});
 
-  function send(){{
-    const text = $input.value.trim();
-    if (!text) return;
-    $input.value = '';
-    addMsg(text, 'user');
+    async function send(){{
+        const text = $input.value.trim();
+        if (!text) return;
+        $input.value = '';
+        addMsg(text, 'user');
 
-    fetchWithTimeout('/chat', {{
-      method: 'POST',
-      headers: {{ 'Content-Type': 'application/json' }},
-      body: JSON.stringify({{ company_id: COMPANY_ID, message: text }})
-    }}, 10000)
-      .then(r => r.ok ? r.json() : Promise.reject(new Error('HTTP '+r.status)))
-      .then(d => addMsg(d.answer ?? '(no answer)', 'bot'))
-      .catch(err => {{
-        addMsg('Sorry, request failed: ' + String(err), 'bot');
-        console.error('Send failed:', err);
-      }});
-  }}
+        // 1) Always call Tier-1 /chat
+        try {{
+        const r = await fetch('/chat', {{
+            method:'POST',
+            headers: {{ 'Content-Type':'application/json' }},
+            body: JSON.stringify({{ company_id: COMPANY_ID, message: text }})
+        }});
+
+        const ct = (r.headers.get('content-type') || '').toLowerCase();
+        if (ct.includes('application/json')) {{
+            const d = await r.json();
+            addMsg((d && d.answer) ? d.answer : '…', 'bot');
+        }} else {{
+            const t = await r.text();
+            addMsg('Sorry, request failed. ' + t.slice(0, 200), 'bot');
+            console.error('Non-JSON /chat response:', t);
+        }}
+        }} catch (e) {{
+        addMsg('Sorry, request failed: ' + String(e), 'bot');
+        }}
+
+        // 2) If we’re in a handoff session, also mirror to Tier-3
+        if (HANDOFF_ID) {{
+        try {{
+            await fetch(TIER3_URL + '/handoff/message', {{
+            method:'POST',
+            headers: {{ 'Content-Type':'application/json' }},
+            body: JSON.stringify({{ handoff_id: HANDOFF_ID, sender: 'user', body: text }})
+            }});
+        }} catch(_e) {{}}
+        }}
+    }}
 
   window.addEventListener('load', greet);
   </script>
@@ -349,7 +441,16 @@ def admin_brand_form(company_id: str, key: str | None = Query(default=None)):
 
     links_text = "\n".join(f"{_html.escape(k)}: {_html.escape(v)}" for k, v in (data.get("links") or {}).items())
     faqs_text = "\n\n".join(f"{(_html.escape(it.get('q','')))}::{(_html.escape(it.get('a','')))}" for it in (data.get("faqs") or []))
-    patterns_text = "\n".join(f"{_html.escape(p[0])}::{_html.escape(p[1])}" for p in (data.get("patterns") or []))
+    rows = []
+    for i, p in enumerate(data.get("patterns") or []):
+        try:
+            k, v = p
+            if not isinstance(k, str): k = " ".join(map(str, k)) if isinstance(k, (list, tuple)) else str(k)
+            if not isinstance(v, str): v = str(v)
+            rows.append(f"{_html.escape(k)}::{_html.escape(v)}")
+        except Exception:
+            rows.append(f"# Invalid pattern at index {i} — fix in JSON")
+    patterns_text = "\n".join(rows)
 
     html_doc = f"""<!doctype html>
 <html><head><meta charset="utf-8"><title>Edit {name}</title>
@@ -373,6 +474,14 @@ button{{margin-top:16px;padding:10px 16px;border:0;border-radius:8px;background:
     <label>Search URL (optional, enables RAG via Tier-2)</label>
     <input name="search_url" value="{search_url}" placeholder="https://help.servmask.com/knowledgebase/">
 
+    <!-- Crawl Now controls -->
+    <div style="display:flex;gap:12px;align-items:center;margin-top:8px">
+      <label style="margin:0">Rebuild website index (Tier-2)</label>
+      <input id="max_pages" type="number" value="80" min="10" max="1000" style="width:110px">
+      <button type="button" id="crawlNowBtn" style="background:#065f46">Crawl Now</button>
+      <span id="crawlStatus" class="small"></span>
+    </div>
+
     <label>Links (one per line: key: value)</label>
     <textarea name="links" rows="6">{links_text}</textarea>
 
@@ -385,6 +494,52 @@ button{{margin-top:16px;padding:10px 16px;border:0;border-radius:8px;background:
     <button type="submit">Save</button>
     <p class="small"><a href="/admin/brands?key={_html.escape(key or '')}">← Back to brands</a></p>
   </form>
+  <div id="crawl-meta"
+     data-company-id="{_html.escape(company_id)}"
+     data-key="{_html.escape(key or '')}"></div>
+  <script>
+    (function(){{
+    const btn = document.getElementById('crawlNowBtn');
+    const status = document.getElementById('crawlStatus');
+    const maxPages = document.getElementById('max_pages');
+    const meta = document.getElementById('crawl-meta');
+    if(!btn || !meta) return;
+
+    const companyId = meta.dataset.companyId;
+    const adminKey = meta.dataset.key;
+
+    btn.addEventListener('click', async () => {{
+        const mp = parseInt(maxPages.value || '80', 10);
+        btn.disabled = true; status.textContent = 'Starting crawl + reindex…';
+        try {{
+        const form = new FormData();
+        form.append('company_id', companyId);
+        form.append('key', adminKey);
+        form.append('max_pages', String(mp));
+        const r = await fetch('/admin/rebuild_index', {{ method:'POST', body: form }});
+        if (r.redirected) {{ window.location.href = r.url; return; }}
+        if (!r.ok) {{ throw new Error(await r.text() || r.statusText); }}
+        status.textContent = 'Done.';
+        }} catch (e) {{
+        status.textContent = 'Failed: ' + (e && e.message ? e.message : 'error');
+        }} finally {{
+        btn.disabled = false;
+        }}
+    }});
+
+    // Optional flash notice removal if present
+    const usp = new URLSearchParams(location.search);
+    if (usp.get('ok') === 'reindexed') {{
+        const n = document.createElement('div');
+        n.textContent = 'Rebuilt index successfully.';
+        n.className = 'small';
+        document.querySelector('h1')?.after(n);
+        usp.delete('ok');
+        const q = usp.toString();
+        history.replaceState({{}}, '', location.pathname + (q ? '?' + q : ''));
+    }}
+  }})();
+  </script>
 </body></html>"""
     return HTMLResponse(html_doc, media_type="text/html; charset=utf-8")
 
@@ -452,3 +607,40 @@ def admin_brand_save(
         status_code=303,
     )
 
+@app.post("/admin/rebuild_index")
+def admin_rebuild_index(
+    company_id: str = Form(...),
+    key: str | None = Form(default=None),
+    max_pages: int = Form(80),
+):
+    # Gate with Tier-1 admin key
+    if ADMIN_API_KEY and key != ADMIN_API_KEY:
+        raise HTTPException(status_code=401, detail="Unauthorized: invalid API key")
+
+    brand = brands.get(company_id) or {}
+    start_url = (brand.get("search_url") or "").strip()
+    if not start_url:
+        raise HTTPException(status_code=400, detail="This brand has no search_url set.")
+
+    # Call Tier-2 admin endpoints from the server (keeps the key private)
+    headers = {"X-API-Key": ADMIN_API_KEY} if ADMIN_API_KEY else {}
+    try:
+        with httpx.Client(timeout=30.0) as client:
+            r1 = client.post(f"{TIER2_URL}/admin/crawl", headers=headers, json={
+                "company_id": company_id,
+                "start_url": start_url,
+                "max_pages": max_pages,
+            })
+            r1.raise_for_status()
+            r2 = client.post(f"{TIER2_URL}/admin/reindex", headers=headers, json={
+                "company_id": company_id
+            })
+            r2.raise_for_status()
+    except httpx.HTTPError as e:
+        raise HTTPException(status_code=502, detail=f"Tier-2 call failed: {e}")
+
+    # Redirect back to the brand page with a flash hint
+    return RedirectResponse(
+        url=f"/admin/brand?company_id={company_id}&key={_html.escape(key or '')}&ok=reindexed",
+        status_code=303,
+    )

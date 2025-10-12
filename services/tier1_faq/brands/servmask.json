@@ -10,21 +10,25 @@
   "faqs": [
     {
       "q": "Knowledge Base",
-      "a": "Contacting Support\r\nCreated:\r\nSeptember 1, 2018\r\nhttps://help.servmask.com/wp-content/webpc-passthru.php?src=https://help.servmask.com/wp-content/uploads/2018/09/contacting-support-banner-01.png&nocache=1\r\nContacting Support\r\nIf you have any questions or require assistance, ServMask has a dedicated support team that can assist you.\r\nIf you are having problems with your migration, please read\r\nfrequently asked questions (https://help.servmask.com/faq/frequently-asked-questions/)\r\nor try a few things before contacting our support team.\r\nPlease ensure that you are using the most\r\nupdated version\r\nof the plugin and any of its extensions. To avoid any potential conflicts between installed plugins on Your WordPress site, deactivate all of them before beginning an export. After importing the backup, you can reactivate the plugins. Please provide the support team with as much information as possible about the problem, including the\r\nPHP version\r\non your site. If you receive an error message, please send them a\r\nscreenshot.\r\nCan’t Backup or Export?\r\nCheck that your server has enough space to save your website.\r\nCheck that the plugin has permission to create a backup file in your wp-content folder (775).\r\nCan’t Restore or Import?\r\nUse the\r\nTraktor tool (https://help.servmask.com/knowledgebase/traktor-user-guide/)\r\nto check the consistency of the backup file.\r\nIssues after Restore or Import\r\nIf you get a 404 error when trying to open a page, please\r\nsee this article (https://help.servmask.com/knowledgebase/what-to-do-when-getting-404-page-not-found-after-migration/)\r\n.\r\nIf your website is not working, please\r\nfollow these steps (https://help.servmask.com/knowledgebase/website-broken-after-import/)\r\n.\r\nSupport hours of operation\r\nWeekdays: 8AM to 10PM GMT +7\r\nWeekends: 9PM to 6AM GMT +7\r\nYou can contact the support team with\r\nthis form (https://servmask.com/contact-support)\r\n.\r\n\r\nHow do I retrieve my license?::Retrieve your license → https://servmask.com/lost-purchase"
+      "a": "Browse all articles → https://help.servmask.com/knowledgebase/"
     }
   ],
   "patterns": [
     [
-      "(license|licen[sc]e key|premium key|retrieve.*license|lost.*license)",
+      "(license|licen[sc]e key|premium key|retrieve.*license|lost.*(license|purchase))",
       "Retrieve your license → https://servmask.com/lost-purchase"
     ],
     [
-      "(refund|money[- ]?back|refund policy)",
+      "(refund policy|money[- ]?back)",
       "Refund policy → https://servmask.com/refund-policy/"
     ],
     [
+      "(refund|cancel(l)?ation|chargeback)",
+      "Contact support for refunds → https://servmask.com/contact-support/"
+    ],
+    [
       "(contact|support|help|ticket|email us)",
-      "Get help → https://servmask.com/contact/"
+      "Get help → https://servmask.com/contact-support/"
     ],
     [
       "(knowledge ?base|kb|docs|documentation)",
@@ -32,7 +36,7 @@
     ],
     [
       "(support hours|hours of operation|business hours|office hours)",
-      "Our team’s contact options → https://servmask.com/contact/"
+      "Our team’s contact options → https://servmask.com/contact-support/"
     ],
     [
       "(unlimited extension|all-in-one.*unlimited|install.*unlimited)",
@@ -51,9 +55,21 @@
       "“Unable to seek to offset on file” – fix → https://help.servmask.com/knowledgebase/unable-to-seek-to-offset-on-file/"
     ],
     [
-      "(call you|phone number|telephone)",
-      "We don’t provide phone support; use the contact form → https://servmask.com/contact/"
+      "(404|permalink|not found)",
+      "Fix 404s after migration → https://help.servmask.com/knowledgebase/what-to-do-when-getting-404-page-not-found-after-migration/"
+    ],
+    [
+      "(activate|activation|premium|license key)",
+      "Retrieve/activate premium license → https://servmask.com/lost-purchase/"
+    ],
+    [
+      "(upload_max_filesize|post_max_size|increase (upload|limit|limits))",
+      "Increase maximum upload file size → https://help.servmask.com/knowledgebase/increase-maximum-upload-file-size/"
+    ],
+    [
+      "((?i)import).*(stuck|fail|\\b\\d{1,3}%\\b)|(timeout|stall)",
+      "Troubleshoot stalled import → https://help.servmask.com/knowledgebase/traktor-user-guide/"
     ]
   ],
-  "search_url": ""
+  "search_url": "https://help.servmask.com/knowledgebase/"
 }

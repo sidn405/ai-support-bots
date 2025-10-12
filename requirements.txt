@@ -12,3 +12,4 @@ beautifulsoup4
 lxml
 tiktoken
 openai>=1.43
+python-multipart
